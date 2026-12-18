@@ -1,12 +1,19 @@
 package com.example.ui.ai
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,11 +33,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
@@ -54,8 +62,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -70,9 +82,11 @@ import com.example.ai.AiImageState
 import com.example.ai.AiStreamState
 import com.example.ai.AiToolMode
 import com.example.ui.VeloceViewModel
-import com.example.ui.theme.AmberTurbo
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.EmeraldShield
 import com.example.ui.theme.JetBrainsMonoFamily
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun AiStudioScreen(
@@ -88,6 +102,7 @@ fun AiStudioScreen(
     val activeTab = tabs.find { it.id == activeTabId } ?: tabs.first()
 
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var prompt by remember { mutableStateOf("") }
     var selectedAspectRatio by remember { mutableStateOf("16:9") }
     var selectedLanguage by remember { mutableStateOf("Kotlin") }
@@ -105,27 +120,27 @@ fun AiStudioScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Required Firebase AI Logic Notice Banner
+            // Active Gemini AI Logic Status Banner
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    border = BorderStroke(1.dp, AmberTurbo.copy(alpha = 0.5f))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.5f))
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Info,
+                            imageVector = Icons.Filled.Bolt,
                             contentDescription = null,
-                            tint = AmberTurbo
+                            tint = EmeraldShield
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = stringResource(R.string.firebase_ai_notice),
+                            text = stringResource(R.string.firebase_ai_active),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
                 }
@@ -256,7 +271,7 @@ fun AiStudioScreen(
                                         AiToolMode.ASSISTANT -> "Cara mengoptimalkan streaming video agar bebas buffering"
                                         AiToolMode.IMAGE_GEN -> "Kota futuristik neon biru malam hari bergaya sinematik"
                                         AiToolMode.CODE_HELPER -> "Fungsi Kotlin coroutine fetch URL lewat OkHttp cepat"
-                                        AiToolMode.VIDEO_CODE -> "Intro Cyber Veloce 60 FPS"
+                                        AiToolMode.VIDEO_CODE -> "Intro Cyber Veloce 60 FPS dengan gelombang energi"
                                     }
                                 }
                             ) {
@@ -267,7 +282,7 @@ fun AiStudioScreen(
                                 onClick = {
                                     if (prompt.isNotBlank()) {
                                         when (mode) {
-                                            AiToolMode.IMAGE_GEN -> viewModel.runAiImagePreview(prompt, selectedAspectRatio)
+                                            AiToolMode.IMAGE_GEN -> viewModel.runAiImageGeneration(prompt, selectedAspectRatio)
                                             AiToolMode.CODE_HELPER -> viewModel.runAiStream(mode, prompt, selectedLanguage)
                                             AiToolMode.VIDEO_CODE -> viewModel.runAiStream(mode, prompt, selectedVideoStyle)
                                             AiToolMode.ASSISTANT -> viewModel.runAiStream(mode, prompt)
@@ -289,12 +304,17 @@ fun AiStudioScreen(
             // Output Section
             item {
                 if (mode == AiToolMode.IMAGE_GEN) {
-                    AiImageOutputCard(imageState = imageState)
+                    AiImageOutputCard(
+                        imageState = imageState,
+                        onSaveBitmap = { bmp ->
+                            val saved = saveGeneratedImage(context, bmp)
+                            onShowMessage(if (saved) "Gambar disimpan ke galeri/unduhan" else "Gagal menyimpan gambar")
+                        }
+                    )
                 } else {
                     AiStreamOutputCard(
                         streamState = streamState,
                         isCode = mode == AiToolMode.CODE_HELPER || mode == AiToolMode.VIDEO_CODE,
-                        firebaseNotice = viewModel.aiRepository.firebaseNotice,
                         onCopy = { text ->
                             clipboard.setText(AnnotatedString(text))
                             onShowMessage("Teks/kode disalin ke papan klip")
@@ -317,7 +337,10 @@ fun AiStudioScreen(
 }
 
 @Composable
-private fun AiImageOutputCard(imageState: AiImageState) {
+private fun AiImageOutputCard(
+    imageState: AiImageState,
+    onSaveBitmap: (Bitmap) -> Unit
+) {
     when (imageState) {
         is AiImageState.Idle -> Unit
         is AiImageState.Loading -> {
@@ -328,11 +351,11 @@ private fun AiImageOutputCard(imageState: AiImageState) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Text("Menyiapkan pratinjau konsep gambar...")
+                    Text("Membuat gambar dengan Gemini Nano Banana (30–60 detik)...")
                 }
             }
         }
-        is AiImageState.SamplePreview -> {
+        is AiImageState.Generated -> {
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -340,38 +363,50 @@ private fun AiImageOutputCard(imageState: AiImageState) {
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Image, null, tint = ElectricCyan)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Pratinjau Sampel Gambar (${imageState.aspectRatio})", style = MaterialTheme.typography.titleSmall)
-                    }
-                    Text(imageState.summaryDescription, style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        imageState.styleTags.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Image, null, tint = ElectricCyan)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Hasil Gambar (${imageState.aspectRatio})",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        OutlinedButton(onClick = { onSaveBitmap(imageState.bitmap) }) {
+                            Icon(Icons.Filled.Download, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Simpan")
                         }
                     }
-                    Text(
-                        text = imageState.firebaseNotice,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberTurbo
+                    Image(
+                        bitmap = imageState.bitmap.asImageBitmap(),
+                        contentDescription = imageState.prompt,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
                     )
                 }
             }
         }
         is AiImageState.Error -> {
-            Text(imageState.message, color = MaterialTheme.colorScheme.error)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Text(
+                    text = imageState.message,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         }
     }
 }
@@ -380,7 +415,6 @@ private fun AiImageOutputCard(imageState: AiImageState) {
 private fun AiStreamOutputCard(
     streamState: AiStreamState,
     isCode: Boolean,
-    firebaseNotice: String,
     onCopy: (String) -> Unit,
     onLaunchVideoPreview: (String) -> Unit
 ) {
@@ -394,7 +428,7 @@ private fun AiStreamOutputCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Text("Menyiapkan respons...")
+                    Text("Menghubungi Gemini...")
                 }
             }
         }
@@ -402,7 +436,6 @@ private fun AiStreamOutputCard(
             OutputContentBox(
                 text = streamState.text,
                 isCode = isCode,
-                firebaseNotice = firebaseNotice,
                 previewHtml = null,
                 onCopy = onCopy,
                 onLaunchVideoPreview = onLaunchVideoPreview
@@ -412,14 +445,23 @@ private fun AiStreamOutputCard(
             OutputContentBox(
                 text = streamState.text,
                 isCode = isCode,
-                firebaseNotice = firebaseNotice,
                 previewHtml = streamState.runnableHtmlPreview,
                 onCopy = onCopy,
                 onLaunchVideoPreview = onLaunchVideoPreview
             )
         }
         is AiStreamState.Error -> {
-            Text(streamState.message, color = MaterialTheme.colorScheme.error)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Text(
+                    text = streamState.message,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         }
     }
 }
@@ -428,7 +470,6 @@ private fun AiStreamOutputCard(
 private fun OutputContentBox(
     text: String,
     isCode: Boolean,
-    firebaseNotice: String,
     previewHtml: String?,
     onCopy: (String) -> Unit,
     onLaunchVideoPreview: (String) -> Unit
@@ -448,7 +489,7 @@ private fun OutputContentBox(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Hasil Pratinjau Sampel",
+                    text = "Respons Gemini AI",
                     style = MaterialTheme.typography.labelMedium,
                     color = ElectricCyan
                 )
@@ -482,14 +523,33 @@ private fun OutputContentBox(
                     Text("Preview Video Live di Browser")
                 }
             }
-
-            Text(
-                text = firebaseNotice,
-                style = MaterialTheme.typography.labelSmall,
-                color = AmberTurbo
-            )
         }
     }
+}
+
+private fun saveGeneratedImage(context: Context, bitmap: Bitmap): Boolean {
+    return runCatching {
+        val filename = "veloce_ai_${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Veloce")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.apply { mkdirs() }
+                ?: return false
+            FileOutputStream(File(dir, filename)).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        true
+    }.getOrDefault(false)
 }
 
 @SuppressLint("SetJavaScriptEnabled")

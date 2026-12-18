@@ -9,7 +9,7 @@ import com.example.ai.AiImageState
 import com.example.ai.AiRepository
 import com.example.ai.AiStreamState
 import com.example.ai.AiToolMode
-import com.example.ai.PlaceholderAiRepository
+import com.example.ai.FirebaseAiRepository
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.BrowserDatabase
 import com.example.data.local.BrowserSettings
@@ -72,7 +72,7 @@ class VeloceViewModel(application: Application) : AndroidViewModel(application) 
     val settingsStore = SettingsStore(application)
     val networkClient = VeloceNetworkClient()
     val downloadManager = BoostDownloadManager(application, downloadDao, networkClient)
-    val aiRepository: AiRepository = PlaceholderAiRepository()
+    val aiRepository: AiRepository = FirebaseAiRepository()
 
     val settings: StateFlow<BrowserSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, BrowserSettings())
@@ -468,12 +468,12 @@ class VeloceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun runAiImagePreview(prompt: String, aspectRatio: String) {
+    fun runAiImageGeneration(prompt: String, aspectRatio: String) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank()) return
         viewModelScope.launch {
             _aiImageState.value = AiImageState.Loading
-            _aiImageState.value = aiRepository.generateImagePreview(cleanPrompt, aspectRatio)
+            _aiImageState.value = aiRepository.generateImage(cleanPrompt, aspectRatio)
         }
     }
 
