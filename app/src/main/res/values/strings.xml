@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Veloce</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_downloads">Unduhan</string>
+    <string name="nav_network">Jaringan</string>
+    <string name="nav_ai_studio">AI Studio</string>
+    <string name="search_hint">Cari di Google atau masukkan URL...</string>
+    <string name="firebase_ai_notice">Mode Pratinjau AI: Fitur Gemini memerlukan Firebase AI Logic. Aktifkan Firebase di AI Studio untuk respons AI real-time.</string>
+</resources>
